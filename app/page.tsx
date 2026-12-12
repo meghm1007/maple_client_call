@@ -3,13 +3,25 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FollowUpPackage } from "@/lib/schema";
 import type { CoverageReport } from "@/lib/coverage";
-import Results from "./components/Results";
+import type { CallRow } from "@/lib/calls";
+import EditableResults from "./components/EditableResults";
 import CallList, { type CallSummary } from "./components/CallList";
 
-interface Loaded {
+interface LoadedCall {
+  id: string;
+  source: "manual" | "fathom";
+  status: "pending" | "processed" | "error";
+  error: string | null;
+  rawNotes: string;
   pkg: FollowUpPackage;
   coverage: CoverageReport;
+  hasOriginal: boolean;
 }
+
+const sourceBadge: Record<string, string> = {
+  fathom: "bg-violet-100 text-violet-800",
+  manual: "bg-zinc-200 text-zinc-700",
+};
 
 export default function Home() {
   const [calls, setCalls] = useState<CallSummary[]>([]);
@@ -17,7 +29,8 @@ export default function Home() {
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [loaded, setLoaded] = useState<LoadedCall | null>(null);
+  const [reprocessing, setReprocessing] = useState(false);
 
   const refreshList = useCallback(async () => {
     try {
@@ -25,7 +38,7 @@ export default function Home() {
       const data = await res.json();
       if (res.ok) setCalls(data.calls ?? []);
     } catch {
-      // list is best-effort; the main flow still works without it
+      // best-effort
     }
   }, []);
 
@@ -40,8 +53,7 @@ export default function Home() {
     setNotes("");
   }
 
-  async function openCall(id: string) {
-    setSelectedId(id);
+  const loadCall = useCallback(async (id: string) => {
     setLoaded(null);
     setError(null);
     setLoading(true);
@@ -52,21 +64,41 @@ export default function Home() {
         setError(data.error ?? "Failed to load call.");
         return;
       }
-      const call = data.call;
+      const call: CallRow = data.call;
       if (call.status !== "processed" || !data.effective || !call.coverage) {
-        setError(
-          call.status === "error"
-            ? `This call failed to process: ${call.error ?? "unknown error"}`
-            : "This call hasn't been processed yet.",
-        );
+        setLoaded({
+          id: call.id,
+          source: call.source,
+          status: call.status,
+          error: call.error,
+          rawNotes: call.raw_notes,
+          // placeholders; the non-processed branch renders a reprocess prompt
+          pkg: data.effective ?? (call.package as FollowUpPackage),
+          coverage: call.coverage as CoverageReport,
+          hasOriginal: !!call.package,
+        });
         return;
       }
-      setLoaded({ pkg: data.effective, coverage: call.coverage });
+      setLoaded({
+        id: call.id,
+        source: call.source,
+        status: call.status,
+        error: call.error,
+        rawNotes: call.raw_notes,
+        pkg: data.effective,
+        coverage: call.coverage,
+        hasOriginal: !!call.package && !!call.edited_package,
+      });
     } catch {
       setError("Network error loading call.");
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  function openCall(id: string) {
+    setSelectedId(id);
+    loadCall(id);
   }
 
   async function run() {
@@ -88,10 +120,10 @@ export default function Home() {
         await refreshList();
         return;
       }
-      setLoaded({ pkg: data.pkg, coverage: data.coverage });
-      setSelectedId(data.id ?? null);
       setNotes("");
+      setSelectedId(data.id);
       await refreshList();
+      await loadCall(data.id);
     } catch {
       setError("Network error. Is the server running?");
     } finally {
@@ -99,11 +131,37 @@ export default function Home() {
     }
   }
 
+  async function reprocess() {
+    if (!loaded) return;
+    if (
+      loaded.status === "processed" &&
+      loaded.hasOriginal &&
+      !confirm("Reprocessing regenerates the package and discards your edits. Continue?")
+    ) {
+      return;
+    }
+    setReprocessing(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/calls/${loaded.id}/reprocess`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Reprocess failed.");
+      }
+      await refreshList();
+      await loadCall(loaded.id);
+    } catch {
+      setError("Network error reprocessing.");
+    } finally {
+      setReprocessing(false);
+    }
+  }
+
   const showPasteBox = selectedId === null;
 
   return (
     <div className="min-h-screen bg-zinc-50">
-      <main className="mx-auto flex max-w-5xl gap-6 px-5 py-10">
+      <main className="mx-auto flex max-w-6xl gap-6 px-5 py-10">
         <CallList
           calls={calls}
           selectedId={selectedId}
@@ -112,14 +170,23 @@ export default function Home() {
         />
 
         <div className="flex min-w-0 flex-1 flex-col gap-6">
-          <header>
-            <h1 className="text-2xl font-bold tracking-tight">
-              Client call follow-up
-            </h1>
-            <p className="mt-1 text-sm text-zinc-600">
-              Paste raw call notes. Nothing gets dropped &mdash; every detail is
-              tracked and coverage is verified.
-            </p>
+          <header className="flex items-center justify-between">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight">
+                Client call follow-up
+              </h1>
+              <p className="mt-1 text-sm text-zinc-600">
+                Nothing gets dropped &mdash; every detail is tracked and coverage
+                is verified. Emails stay drafts; nothing is ever sent.
+              </p>
+            </div>
+            {loaded && (
+              <span
+                className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${sourceBadge[loaded.source]}`}
+              >
+                {loaded.source === "fathom" ? "From Fathom" : "Pasted manually"}
+              </span>
+            )}
           </header>
 
           {showPasteBox && (
@@ -159,7 +226,49 @@ export default function Home() {
             </div>
           )}
 
-          {loaded && <Results pkg={loaded.pkg} coverage={loaded.coverage} />}
+          {/* Non-processed call: show status + reprocess */}
+          {loaded && loaded.status !== "processed" && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
+              <p className="font-medium text-amber-900">
+                {loaded.status === "pending"
+                  ? "This call hasn't finished processing."
+                  : `Processing failed: ${loaded.error ?? "unknown error"}`}
+              </p>
+              <button
+                type="button"
+                onClick={reprocess}
+                disabled={reprocessing}
+                className="mt-2 rounded bg-zinc-900 px-3 py-1 text-xs font-medium text-white hover:bg-zinc-700 disabled:opacity-40"
+              >
+                {reprocessing ? "Reprocessing…" : "Reprocess now"}
+              </button>
+            </div>
+          )}
+
+          {/* Processed call: editable package + live coverage */}
+          {loaded && loaded.status === "processed" && loaded.pkg && loaded.coverage && (
+            <>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={reprocess}
+                  disabled={reprocessing}
+                  className="rounded border border-zinc-300 px-3 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100 disabled:opacity-40"
+                >
+                  {reprocessing ? "Reprocessing…" : "Reprocess from transcript"}
+                </button>
+              </div>
+              <EditableResults
+                key={loaded.id}
+                callId={loaded.id}
+                rawNotes={loaded.rawNotes}
+                initialPkg={loaded.pkg}
+                initialCoverage={loaded.coverage}
+                hasOriginal={loaded.hasOriginal}
+                onSaved={refreshList}
+              />
+            </>
+          )}
         </div>
       </main>
     </div>
