@@ -82,6 +82,62 @@ export async function setError(id: string, message: string): Promise<void> {
   if (error) throw new Error(`setError failed: ${error.message}`);
 }
 
+// Fathom ingest: capture a transcript as a pending row, keyed on recording_id.
+// Returns the row to process, or null when a row for this recording_id is
+// already `processed` (first delivery wins — never clobber a processed/edited
+// call on a re-delivery). A still-pending/error row for the same recording_id
+// is re-captured (raw_notes/metadata refreshed, status reset to pending).
+export async function upsertFathomPending(input: {
+  recording_id: string;
+  title: string | null;
+  call_date: string | null;
+  raw_notes: string;
+}): Promise<CallRow | null> {
+  const db = getDb();
+
+  const { data: existing, error: selErr } = await db
+    .from(TABLE)
+    .select()
+    .eq("recording_id", input.recording_id)
+    .maybeSingle();
+  if (selErr) throw new Error(`upsertFathomPending select failed: ${selErr.message}`);
+
+  if (existing) {
+    const row = existing as CallRow;
+    if (row.status === "processed") return null; // first delivery wins
+
+    const { data, error } = await db
+      .from(TABLE)
+      .update({
+        title: input.title,
+        call_date: input.call_date,
+        raw_notes: input.raw_notes,
+        status: "pending",
+        error: null,
+      })
+      .eq("id", row.id)
+      .select()
+      .single();
+    if (error) throw new Error(`upsertFathomPending update failed: ${error.message}`);
+    return data as CallRow;
+  }
+
+  const { data, error } = await db
+    .from(TABLE)
+    .insert({
+      source: "fathom",
+      recording_id: input.recording_id,
+      title: input.title,
+      call_date: input.call_date,
+      raw_notes: input.raw_notes,
+      status: "pending",
+    })
+    .select()
+    .single();
+  if (error) throw new Error(`upsertFathomPending insert failed: ${error.message}`);
+  return data as CallRow;
+}
+
 export async function getCall(id: string): Promise<CallRow | null> {
   const { data, error } = await getDb()
     .from(TABLE)
@@ -99,6 +155,39 @@ export async function listCalls(): Promise<CallSummary[]> {
     .order("created_at", { ascending: false });
   if (error) throw new Error(`listCalls failed: ${error.message}`);
   return (data as CallSummary[]) ?? [];
+}
+
+// Persist Nelson's edited package. Coverage is recomputed against raw_notes so
+// the stored coverage always matches the effective (edited) package.
+export async function saveEdits(
+  id: string,
+  edited: FollowUpPackage,
+  coverage: CoverageReport,
+): Promise<CallRow> {
+  const { data, error } = await getDb()
+    .from(TABLE)
+    .update({ edited_package: edited, coverage })
+    .eq("id", id)
+    .select()
+    .single();
+  if (error) throw new Error(`saveEdits failed: ${error.message}`);
+  return data as CallRow;
+}
+
+// Clear edits, reverting to the original model output. Recompute coverage
+// against the original package.
+export async function revertEdits(
+  id: string,
+  coverage: CoverageReport,
+): Promise<CallRow> {
+  const { data, error } = await getDb()
+    .from(TABLE)
+    .update({ edited_package: null, coverage })
+    .eq("id", id)
+    .select()
+    .single();
+  if (error) throw new Error(`revertEdits failed: ${error.message}`);
+  return data as CallRow;
 }
 
 // The effective package the UI should show: Nelson's edits if present, else the

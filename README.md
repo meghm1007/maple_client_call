@@ -1,36 +1,80 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Client call follow-up
 
-## Getting Started
+Turns raw client-call notes into a complete, tracked follow-up package for a
+founder who runs his own calls. The point is that **nothing from a call gets
+dropped** — every detail becomes an action item, decision, open question,
+standing rule, or context note, and a deterministic coverage check proves it.
 
-First, run the development server:
+Notes arrive two ways: pasted by hand, or automatically from
+[Fathom](https://fathom.video) after a call. Either way the result is saved, and
+the founder can edit any field and watch coverage re-verify live.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+**Emails are always drafts. Nothing is ever sent.**
+
+## How it works
+
+1. Raw notes (pasted) or a Fathom transcript (webhook) go to the Claude API
+   using `prompts/system.md` as the system prompt and a JSON schema as the
+   output format.
+2. The model returns a structured package: meeting, tracker (action items),
+   decisions, open questions, standing rules, context notes, and a draft email.
+3. A **plain-code coverage check** (`lib/coverage.ts`, no second model call)
+   locates each item's `source_quote` in the original notes, marks the covered
+   text, and flags anything uncovered as a potential dropped detail (and any
+   quote that isn't in the notes as fabricated). This is the trust anchor.
+4. Everything is saved to Supabase so it survives refresh and builds a history.
+
+## Setup
+
+### Environment (`.env.local`)
+
+```
+ANTHROPIC_API_KEY=sk-ant-...        # server-side only
+SUPABASE_URL=...                    # Supabase project URL
+SUPABASE_SERVICE_ROLE_KEY=...       # service-role key (server-side only; never shipped to the browser)
+FATHOM_WEBHOOK_SECRET=whsec_...     # from the Fathom webhook you register (verifies deliveries)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+`SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are injected automatically when the
+Supabase integration is installed via the Vercel Marketplace
+(`vercel integration add supabase`).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### Database
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Run `supabase/migrations/0001_init.sql` in the Supabase SQL editor. It creates
+the `calls` table and enables row-level security — the server uses the
+service-role key (which bypasses RLS); the public/anon key can't touch the
+table.
 
-## Learn More
+### Fathom (automatic ingest)
 
-To learn more about Next.js, take a look at the following resources:
+1. Fathom → **User Settings → API Access** → generate an API key.
+2. **Manage → Add Webhook** → Destination URL `https://<your-app>/api/fathom/webhook`.
+3. Choose which recordings trigger it; include **transcript** (and summary).
+4. Save the webhook's signing secret (`whsec_…`) as `FATHOM_WEBHOOK_SECRET`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+After each call, Fathom POSTs the transcript. The webhook verifies the signature,
+saves the transcript immediately (so nothing is lost even if processing fails),
+returns `200` fast, then processes it into a package in the background. The
+founder opens the app and the finished package is waiting, badged **From Fathom**
+vs **Pasted manually**.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Run locally
 
-## Deploy on Vercel
+```bash
+npm install
+npm run dev
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Open <http://localhost:3000>.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## What I'd build next
+
+- **Open-items rollup across calls** — a dashboard of every unresolved action
+  item and open question across all calls, by client ("what's outstanding at
+  Lakeshore?"). Needs per-item status (resolve / carry forward) and dedupe
+  across calls. The highest-value compounding feature once there's history.
+- **Push approved draft to Gmail Drafts** — one click to drop the approved
+  email into the founder's Gmail **Drafts** (via the Gmail API), so he just
+  hits send himself. **Still never sends** — it lands in drafts, nowhere else.
+  Cost is the Gmail OAuth setup, not the draft call.
