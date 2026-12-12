@@ -6,8 +6,8 @@ import { processNotes, ProcessError } from "@/lib/process";
 // pending/error rows, and when Nelson deliberately regenerates. Regenerates the
 // `package`; the UI warns before calling this if edited_package exists (this
 // route does not clear edits — saveEdits/revert own that), but a fresh
-// `package` + `coverage` is written. maxDuration for the ~15s model call.
-export const maxDuration = 30;
+// `package` + `coverage` is written. Longer transcripts can exceed 30s.
+export const maxDuration = 60;
 
 export async function POST(
   _req: Request,

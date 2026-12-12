@@ -9,8 +9,9 @@ import { processNotes, ProcessError } from "@/lib/process";
 // then auto-process with after(). Receive/read only — never calls Fathom to
 // send or write anything.
 
-// after() runs within the route's maxDuration; the Claude call takes ~15s.
-export const maxDuration = 30;
+// after() runs within the route's maxDuration. Longer Fathom transcripts can
+// take more than 30s to process, so give the model call room.
+export const maxDuration = 60;
 
 export async function POST(req: Request) {
   // Read the RAW body before any JSON parsing — the signature is over the exact
