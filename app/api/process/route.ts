@@ -1,26 +1,11 @@
 import { NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-import { FOLLOW_UP_SCHEMA, type FollowUpPackage } from "@/lib/schema";
-import { computeCoverage } from "@/lib/coverage";
+import { processNotes, ProcessError } from "@/lib/process";
+import { createCall, setProcessed, setError } from "@/lib/calls";
 
-// Read the system prompt from disk on each request. It's small and this keeps
-// edits to prompts/system.md live without a restart. The key is server-side
-// only (ANTHROPIC_API_KEY in .env.local) — the SDK reads it from the env.
-async function loadSystemPrompt(): Promise<string> {
-  const p = path.join(process.cwd(), "prompts", "system.md");
-  return readFile(p, "utf8");
-}
+// Manual paste flow: save a row, run the model + coverage, update the row,
+// return the saved call id plus package + coverage. Server-side key only.
 
 export async function POST(req: Request) {
-  if (!process.env.ANTHROPIC_API_KEY) {
-    return NextResponse.json(
-      { error: "ANTHROPIC_API_KEY is not set. Add it to .env.local." },
-      { status: 500 },
-    );
-  }
-
   let notes: string;
   let today: string;
   try {
@@ -38,55 +23,20 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "No notes provided." }, { status: 400 });
   }
 
-  const system = await loadSystemPrompt();
-  const client = new Anthropic();
+  // Capture first — the row exists before the model call, so a failure leaves a
+  // reprocessable record rather than losing the notes.
+  const row = await createCall({ source: "manual", raw_notes: notes });
 
-  let pkg: FollowUpPackage;
   try {
-    const response = await client.messages.create({
-      model: "claude-opus-4-8",
-      max_tokens: 16000,
-      system,
-      output_config: {
-        format: { type: "json_schema", schema: FOLLOW_UP_SCHEMA },
-      },
-      messages: [
-        {
-          role: "user",
-          content: `Today's date is ${today}.\n\nRaw call notes:\n${notes}`,
-        },
-      ],
-    });
-
-    if (response.stop_reason === "refusal") {
-      return NextResponse.json(
-        { error: "The model declined to process these notes." },
-        { status: 422 },
-      );
-    }
-
-    const textBlock = response.content.find((b) => b.type === "text");
-    if (!textBlock || textBlock.type !== "text") {
-      return NextResponse.json(
-        { error: "Model returned no text output." },
-        { status: 502 },
-      );
-    }
-    pkg = JSON.parse(textBlock.text) as FollowUpPackage;
+    const { pkg, coverage } = await processNotes(notes, today);
+    await setProcessed(row.id, pkg, coverage);
+    return NextResponse.json({ id: row.id, pkg, coverage });
   } catch (err) {
-    if (err instanceof Anthropic.APIError) {
-      return NextResponse.json(
-        { error: `Claude API error (${err.status}): ${err.message}` },
-        { status: 502 },
-      );
-    }
-    const message = err instanceof Error ? err.message : "Unknown error.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    const message =
+      err instanceof ProcessError ? err.message : "Unexpected error.";
+    await setError(row.id, message);
+    const status =
+      err instanceof ProcessError && err.kind === "refusal" ? 422 : 502;
+    return NextResponse.json({ id: row.id, error: message }, { status });
   }
-
-  // Coverage is computed server-side on the exact notes we sent and the exact
-  // package the model returned — deterministic, no second model call.
-  const coverage = computeCoverage(notes, pkg);
-
-  return NextResponse.json({ pkg, coverage });
 }
