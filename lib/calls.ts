@@ -59,14 +59,36 @@ export async function createCall(input: {
   return data as CallRow;
 }
 
+// A human title from the model's meeting block: "Client — date". Used when a
+// row has no title yet (manual pastes always; Fathom falls back to this if the
+// payload had no meeting_title).
+export function deriveTitle(pkg: FollowUpPackage): string | null {
+  const client = pkg.meeting?.client?.trim();
+  const date = pkg.meeting?.call_date?.trim();
+  if (!client && !date) return null;
+  if (client && date) return `${client} — ${date}`;
+  return client || date || null;
+}
+
 export async function setProcessed(
   id: string,
   pkg: FollowUpPackage,
   coverage: CoverageReport,
+  title?: string | null,
 ): Promise<CallRow> {
+  const update: Record<string, unknown> = {
+    status: "processed",
+    error: null,
+    package: pkg,
+    coverage,
+  };
+  // Only overwrite the title when the caller supplies one (manual pastes, and
+  // Fathom rows that had no meeting_title). Passing undefined leaves it.
+  if (title !== undefined && title !== null) update.title = title;
+
   const { data, error } = await getDb()
     .from(TABLE)
-    .update({ status: "processed", error: null, package: pkg, coverage })
+    .update(update)
     .eq("id", id)
     .select()
     .single();

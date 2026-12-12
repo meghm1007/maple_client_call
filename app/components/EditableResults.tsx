@@ -7,17 +7,15 @@ import CopyButton from "./CopyButton";
 import CoverageView from "./CoverageView";
 
 // Editable view of a processed call. Nelson edits any field; coverage
-// recomputes live in the browser (same pure computeCoverage the server uses)
-// so he sees immediately if an edit dropped something. Edits persist to the DB.
-// The email is always a draft — there is no send action anywhere.
+// recomputes live in the browser (same pure computeCoverage the server uses).
+// Edits persist to the DB. The email is always a draft — no send action.
 
 const certaintyColor: Record<string, string> = {
-  confirmed: "bg-green-100 text-green-800",
-  tentative: "bg-amber-100 text-amber-800",
-  unknown: "bg-zinc-200 text-zinc-700",
+  confirmed: "bg-[#E3EAE4] text-[#1C2B26]",
+  tentative: "bg-[#F3E6C8] text-[#6b5a1f]",
+  unknown: "bg-[#EAE7DF] text-[#6b665c]",
 };
 
-// A contenteditable-free inline text input that grows; plain + predictable.
 function Field({
   value,
   onChange,
@@ -31,8 +29,6 @@ function Field({
   multiline?: boolean;
   placeholder?: string;
 }) {
-  const base =
-    "w-full rounded border border-transparent bg-transparent px-1 py-0.5 hover:border-zinc-200 focus:border-zinc-400 focus:bg-white focus:outline-none";
   if (multiline) {
     return (
       <textarea
@@ -40,7 +36,7 @@ function Field({
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
         rows={Math.max(2, value.split("\n").length)}
-        className={`${base} resize-y ${className}`}
+        className={`field resize-y ${className}`}
       />
     );
   }
@@ -50,14 +46,14 @@ function Field({
       value={value}
       placeholder={placeholder}
       onChange={(e) => onChange(e.target.value)}
-      className={`${base} ${className}`}
+      className={`field ${className}`}
     />
   );
 }
 
 function Quote({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
-    <div className="mt-0.5 flex items-start gap-1 text-xs italic text-zinc-400">
+    <div className="mt-1 flex items-start gap-1 text-xs italic text-muted">
       <span aria-hidden>&ldquo;</span>
       <Field value={value} onChange={onChange} multiline className="text-xs italic" />
       <span aria-hidden>&rdquo;</span>
@@ -90,7 +86,7 @@ export default function EditableResults({
   rawNotes: string;
   initialPkg: FollowUpPackage;
   initialCoverage: CoverageReport;
-  hasOriginal: boolean; // an original package exists to revert to
+  hasOriginal: boolean;
   onSaved?: () => void;
 }) {
   const [pkg, setPkg] = useState<FollowUpPackage>(initialPkg);
@@ -99,7 +95,6 @@ export default function EditableResults({
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
 
-  // Reset when a different call is loaded.
   useEffect(() => {
     setPkg(initialPkg);
     setCoverage(initialCoverage);
@@ -107,7 +102,6 @@ export default function EditableResults({
     setSaveMsg(null);
   }, [callId, initialPkg, initialCoverage]);
 
-  // Recompute coverage live on every edit — pure string math, no debounce.
   const firstRender = useRef(true);
   useEffect(() => {
     if (firstRender.current) {
@@ -117,7 +111,6 @@ export default function EditableResults({
     setCoverage(computeCoverage(rawNotes, pkg));
   }, [pkg, rawNotes]);
 
-  // Immutable update helper.
   function update(mutate: (draft: FollowUpPackage) => void) {
     setPkg((prev) => {
       const next = structuredClone(prev);
@@ -180,79 +173,68 @@ export default function EditableResults({
   return (
     <div className="flex flex-col gap-6">
       {/* Edit toolbar */}
-      <div className="sticky top-0 z-10 -mx-1 flex items-center gap-3 rounded-lg border border-zinc-200 bg-white/90 px-3 py-2 backdrop-blur">
-        <span className="text-xs text-zinc-500">
-          Edit any field. Coverage updates live.
-        </span>
+      <div className="sticky top-4 z-10 flex items-center gap-3 rounded-full border border-line bg-card/90 px-4 py-2 backdrop-blur">
+        <span className="label">Edit · live coverage</span>
         <div className="ml-auto flex items-center gap-2">
-          {saveMsg && <span className="text-xs text-zinc-500">{saveMsg}</span>}
+          {saveMsg && <span className="text-xs text-muted">{saveMsg}</span>}
           {hasOriginal && (
-            <button
-              type="button"
-              onClick={revert}
-              disabled={saving}
-              className="rounded border border-zinc-300 px-3 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-40"
-            >
-              Revert to original
+            <button type="button" onClick={revert} disabled={saving} className="btn btn-secondary">
+              Revert
             </button>
           )}
-          <button
-            type="button"
-            onClick={save}
-            disabled={saving || !dirty}
-            className="rounded bg-zinc-900 px-3 py-1 text-xs font-medium text-white hover:bg-zinc-700 disabled:opacity-40"
-          >
-            {saving ? "Saving…" : dirty ? "Save edits" : "Saved"}
+          <button type="button" onClick={save} disabled={saving || !dirty} className="btn btn-primary">
+            {saving ? "Saving" : dirty ? "Save" : "Saved"}
           </button>
         </div>
       </div>
 
       {/* Meeting */}
-      <section className="rounded-lg border border-zinc-200 bg-white p-5">
-        <div className="flex items-baseline gap-2">
+      <section className="card">
+        <span className="label">Meeting</span>
+        <div className="mt-2">
           <Field
             value={m.client}
             onChange={(v) => update((d) => { d.meeting.client = v; })}
-            className="text-lg font-semibold"
+            className="display text-2xl"
           />
         </div>
         <Field
           value={m.call_date}
           onChange={(v) => update((d) => { d.meeting.call_date = v; })}
-          className="text-sm text-zinc-500"
+          className="text-sm text-muted"
         />
         <Field
           value={m.summary}
           onChange={(v) => update((d) => { d.meeting.summary = v; })}
           multiline
-          className="mt-1 text-sm text-zinc-700"
+          className="mt-2 text-sm leading-relaxed text-foreground"
         />
       </section>
 
       {/* Tracker */}
-      <section className="rounded-lg border border-zinc-200 bg-white p-5">
-        <h2 className="mb-3 text-lg font-semibold">Tracker</h2>
+      <section className="card">
+        <span className="label">Tracker</span>
         {pkg.action_items.length === 0 ? (
-          <p className="text-sm text-zinc-500">No action items.</p>
+          <p className="mt-3 text-sm text-muted">No action items.</p>
         ) : (
-          <div className="flex flex-col gap-3">
+          <div className="mt-3 flex flex-col gap-3">
             {pkg.action_items.map((a, i) => (
-              <div key={a.id} className="rounded border border-zinc-100 p-2 text-sm">
+              <div key={a.id} className="rounded-xl border border-line p-3 text-sm">
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs text-zinc-500">{a.id}</span>
+                  <span className="label shrink-0">{a.id}</span>
                   <Field
                     value={a.task}
                     onChange={(v) => update((d) => { d.action_items[i].task = v; })}
                     className="font-medium"
                   />
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-zinc-600">
-                  <span>owner:</span>
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+                  <span className="label">owner</span>
                   <Field value={a.owner} onChange={(v) => update((d) => { d.action_items[i].owner = v; })} className="w-28" />
-                  <span>due:</span>
+                  <span className="label">due</span>
                   <Field value={a.due} onChange={(v) => update((d) => { d.action_items[i].due = v; })} className="w-32" />
-                  <span className={`rounded px-1.5 py-0.5 ${certaintyColor[a.certainty]}`}>{a.certainty}</span>
-                  <span className="text-zinc-400">{a.status}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide ${certaintyColor[a.certainty]}`}>{a.certainty}</span>
+                  <span className="label">{a.status.replace(/_/g, " ")}</span>
                 </div>
                 <Quote value={a.source_quote} onChange={(v) => update((d) => { d.action_items[i].source_quote = v; })} />
               </div>
@@ -262,19 +244,19 @@ export default function EditableResults({
       </section>
 
       {/* Decisions */}
-      <section className="rounded-lg border border-zinc-200 bg-white p-5">
-        <h2 className="mb-3 text-lg font-semibold">Decisions for Nelson</h2>
+      <section className="card">
+        <span className="label">Decisions for the founder</span>
         {pkg.decisions_needed.length === 0 ? (
-          <p className="text-sm text-zinc-500">No decisions needed.</p>
+          <p className="mt-3 text-sm text-muted">No decisions needed.</p>
         ) : (
-          <ul className="flex flex-col gap-3">
+          <ul className="mt-3 flex flex-col gap-3">
             {pkg.decisions_needed.map((dn, i) => (
-              <li key={dn.id} className="rounded border border-zinc-100 p-2 text-sm">
+              <li key={dn.id} className="rounded-xl border border-line p-3 text-sm">
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs text-zinc-500">{dn.id}</span>
+                  <span className="label shrink-0">{dn.id}</span>
                   <Field value={dn.decision} onChange={(v) => update((d) => { d.decisions_needed[i].decision = v; })} className="font-medium" />
                 </div>
-                <Field value={dn.why_it_matters} onChange={(v) => update((d) => { d.decisions_needed[i].why_it_matters = v; })} multiline className="mt-1 text-zinc-600" />
+                <Field value={dn.why_it_matters} onChange={(v) => update((d) => { d.decisions_needed[i].why_it_matters = v; })} multiline className="mt-1 text-foreground" />
                 <Quote value={dn.source_quote} onChange={(v) => update((d) => { d.decisions_needed[i].source_quote = v; })} />
               </li>
             ))}
@@ -283,18 +265,18 @@ export default function EditableResults({
       </section>
 
       {/* Open questions */}
-      <section className="rounded-lg border border-zinc-200 bg-white p-5">
-        <h2 className="mb-3 text-lg font-semibold">Open questions</h2>
+      <section className="card">
+        <span className="label">Open questions</span>
         {pkg.open_questions.length === 0 ? (
-          <p className="text-sm text-zinc-500">No open questions.</p>
+          <p className="mt-3 text-sm text-muted">No open questions.</p>
         ) : (
-          <ul className="flex flex-col gap-2 text-sm">
+          <ul className="mt-3 flex flex-col gap-2 text-sm">
             {pkg.open_questions.map((q, i) => (
-              <li key={q.id} className="rounded border border-zinc-100 p-2">
+              <li key={q.id} className="rounded-xl border border-line p-3">
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs text-zinc-500">{q.id}</span>
+                  <span className="label shrink-0">{q.id}</span>
                   <Field value={q.question} onChange={(v) => update((d) => { d.open_questions[i].question = v; })} />
-                  <span className="shrink-0 rounded bg-blue-100 px-1.5 py-0.5 text-xs text-blue-800">ask {q.ask}</span>
+                  <span className="shrink-0 rounded-full bg-[#E3EAE4] px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[#1C2B26]">ask {q.ask}</span>
                 </div>
                 <Quote value={q.source_quote} onChange={(v) => update((d) => { d.open_questions[i].source_quote = v; })} />
               </li>
@@ -305,57 +287,59 @@ export default function EditableResults({
 
       {/* Rules + context */}
       {(pkg.standing_rules.length > 0 || pkg.context_notes.length > 0) && (
-        <section className="rounded-lg border border-zinc-200 bg-white p-5">
-          <h2 className="mb-3 text-lg font-semibold">Rules &amp; context</h2>
-          {pkg.standing_rules.map((r, i) => (
-            <div key={`r${i}`} className="mb-1 text-sm">
-              <Field value={r.rule} onChange={(v) => update((d) => { d.standing_rules[i].rule = v; })} />
-              <Quote value={r.source_quote} onChange={(v) => update((d) => { d.standing_rules[i].source_quote = v; })} />
-            </div>
-          ))}
-          {pkg.context_notes.map((n, i) => (
-            <div key={`n${i}`} className="mb-1 text-sm">
-              <Field value={n.note} onChange={(v) => update((d) => { d.context_notes[i].note = v; })} />
-              <Quote value={n.source_quote} onChange={(v) => update((d) => { d.context_notes[i].source_quote = v; })} />
-            </div>
-          ))}
+        <section className="card">
+          <span className="label">Rules &amp; context</span>
+          <div className="mt-3 flex flex-col gap-1 text-sm">
+            {pkg.standing_rules.map((r, i) => (
+              <div key={`r${i}`}>
+                <Field value={r.rule} onChange={(v) => update((d) => { d.standing_rules[i].rule = v; })} />
+                <Quote value={r.source_quote} onChange={(v) => update((d) => { d.standing_rules[i].source_quote = v; })} />
+              </div>
+            ))}
+            {pkg.context_notes.map((n, i) => (
+              <div key={`n${i}`}>
+                <Field value={n.note} onChange={(v) => update((d) => { d.context_notes[i].note = v; })} />
+                <Quote value={n.source_quote} onChange={(v) => update((d) => { d.context_notes[i].source_quote = v; })} />
+              </div>
+            ))}
+          </div>
         </section>
       )}
 
       {/* Draft email */}
-      <section className="rounded-lg border border-zinc-200 bg-white p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">
-            Draft follow-up email{" "}
-            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800">
-              needs approval · never sent
+      <section className="card">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <span className="label">Draft follow-up email</span>
+            <span className="rounded-full bg-[#F3E6C8] px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-[#6b5a1f]">
+              never sent
             </span>
-          </h2>
+          </div>
           <CopyButton text={emailToText(pkg)} />
         </div>
-        <div className="mb-2 space-y-1 text-sm">
+        <div className="mt-4 space-y-1.5 text-sm">
           <div className="flex items-center gap-2">
-            <span className="w-14 text-zinc-500">To</span>
+            <span className="label w-12">To</span>
             <Field value={pkg.follow_up_email.to.join(", ")} onChange={(v) => update((d) => { d.follow_up_email.to = v.split(",").map((s) => s.trim()).filter(Boolean); })} />
           </div>
           <div className="flex items-center gap-2">
-            <span className="w-14 text-zinc-500">Cc</span>
+            <span className="label w-12">Cc</span>
             <Field value={pkg.follow_up_email.cc.join(", ")} onChange={(v) => update((d) => { d.follow_up_email.cc = v.split(",").map((s) => s.trim()).filter(Boolean); })} />
           </div>
           <div className="flex items-center gap-2">
-            <span className="w-14 text-zinc-500">Subject</span>
+            <span className="label w-12">Subject</span>
             <Field value={pkg.follow_up_email.subject} onChange={(v) => update((d) => { d.follow_up_email.subject = v; })} />
           </div>
         </div>
-        <Field
+        <textarea
           value={pkg.follow_up_email.body}
-          onChange={(v) => update((d) => { d.follow_up_email.body = v; })}
-          multiline
-          className="rounded border border-zinc-200 bg-zinc-50 p-3 text-sm text-zinc-800"
+          onChange={(e) => update((d) => { d.follow_up_email.body = e.target.value; })}
+          rows={Math.max(6, pkg.follow_up_email.body.split("\n").length)}
+          className="notes-box mt-3 w-full resize-y focus:outline-none"
         />
       </section>
 
-      {/* Coverage — reflects current edits */}
+      {/* Coverage */}
       <CoverageView coverage={coverage} />
     </div>
   );

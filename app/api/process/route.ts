@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { processNotes, ProcessError } from "@/lib/process";
-import { createCall, setProcessed, setError } from "@/lib/calls";
+import { createCall, setProcessed, setError, deriveTitle } from "@/lib/calls";
 
 // Manual paste flow: save a row, run the model + coverage, update the row,
 // return the saved call id plus package + coverage. Server-side key only.
@@ -29,7 +29,8 @@ export async function POST(req: Request) {
 
   try {
     const { pkg, coverage } = await processNotes(notes, today);
-    await setProcessed(row.id, pkg, coverage);
+    // Title manual calls by client + date instead of leaving them "Untitled".
+    await setProcessed(row.id, pkg, coverage, deriveTitle(pkg));
     return NextResponse.json({ id: row.id, pkg, coverage });
   } catch (err) {
     const message =

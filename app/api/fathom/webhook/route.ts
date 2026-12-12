@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { after } from "next/server";
 import { verifyFathomSignature, extractCall, type FathomPayload } from "@/lib/fathom";
-import { upsertFathomPending, setProcessed, setError } from "@/lib/calls";
+import { upsertFathomPending, setProcessed, setError, deriveTitle } from "@/lib/calls";
 import { processNotes, ProcessError } from "@/lib/process";
 
 // Fathom new-meeting-content-ready webhook. Verify the signature, capture the
@@ -58,13 +58,21 @@ export async function POST(req: Request) {
   const rowId = row.id;
   const notes = extracted.raw_notes;
   const today = extracted.call_date ?? new Date().toISOString().slice(0, 10);
+  const hadPayloadTitle = !!extracted.title;
 
   // Process after the response ships. Best-effort: if it fails, the transcript
   // is already saved as pending and can be reprocessed.
   after(async () => {
     try {
       const { pkg, coverage } = await processNotes(notes, today);
-      await setProcessed(rowId, pkg, coverage);
+      // Keep the Fathom meeting_title if we had one; otherwise title from the
+      // package (client + date).
+      await setProcessed(
+        rowId,
+        pkg,
+        coverage,
+        hadPayloadTitle ? undefined : deriveTitle(pkg),
+      );
     } catch (err) {
       const message =
         err instanceof ProcessError ? err.message : "Unexpected error.";

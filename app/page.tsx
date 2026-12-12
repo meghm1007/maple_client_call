@@ -18,11 +18,6 @@ interface LoadedCall {
   hasOriginal: boolean;
 }
 
-const sourceBadge: Record<string, string> = {
-  fathom: "bg-violet-100 text-violet-800",
-  manual: "bg-zinc-200 text-zinc-700",
-};
-
 export default function Home() {
   const [calls, setCalls] = useState<CallSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -72,7 +67,6 @@ export default function Home() {
           status: call.status,
           error: call.error,
           rawNotes: call.raw_notes,
-          // placeholders; the non-processed branch renders a reprocess prompt
           pkg: data.effective ?? (call.package as FollowUpPackage),
           coverage: call.coverage as CoverageReport,
           hasOriginal: !!call.package,
@@ -145,9 +139,7 @@ export default function Home() {
     try {
       const res = await fetch(`/api/calls/${loaded.id}/reprocess`, { method: "POST" });
       const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? "Reprocess failed.");
-      }
+      if (!res.ok) setError(data.error ?? "Reprocess failed.");
       await refreshList();
       await loadCall(loaded.id);
     } catch {
@@ -160,8 +152,8 @@ export default function Home() {
   const showPasteBox = selectedId === null;
 
   return (
-    <div className="min-h-screen bg-zinc-50">
-      <main className="mx-auto flex max-w-6xl gap-6 px-5 py-10">
+    <div className="min-h-screen">
+      <main className="mx-auto flex max-w-6xl gap-10 px-6 py-12">
         <CallList
           calls={calls}
           selectedId={selectedId}
@@ -169,20 +161,24 @@ export default function Home() {
           onNew={newCall}
         />
 
-        <div className="flex min-w-0 flex-1 flex-col gap-6">
-          <header className="flex items-center justify-between">
+        <div className="flex min-w-0 flex-1 flex-col gap-8">
+          <header className="flex items-start justify-between gap-4">
             <div>
-              <h1 className="text-2xl font-bold tracking-tight">
+              <h1 className="display text-4xl leading-tight">
                 Client call follow-up
               </h1>
-              <p className="mt-1 text-sm text-zinc-600">
-                Nothing gets dropped &mdash; every detail is tracked and coverage
-                is verified. Emails stay drafts; nothing is ever sent.
+              <p className="mt-2 max-w-md text-sm leading-relaxed text-muted">
+                Nothing gets dropped. Every detail is tracked and coverage is
+                verified. Emails stay drafts &mdash; nothing is ever sent.
               </p>
             </div>
             {loaded && (
               <span
-                className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${sourceBadge[loaded.source]}`}
+                className={`shrink-0 rounded-full px-3 py-1 text-[10px] font-medium uppercase tracking-wide ${
+                  loaded.source === "fathom"
+                    ? "bg-[#E3EAE4] text-[#1C2B26]"
+                    : "bg-[#EAE7DF] text-[#6b665c]"
+                }`}
               >
                 {loaded.source === "fathom" ? "From Fathom" : "Pasted manually"}
               </span>
@@ -190,25 +186,28 @@ export default function Home() {
           </header>
 
           {showPasteBox && (
-            <section className="flex flex-col gap-3">
-              <textarea
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Paste raw call notes here…"
-                rows={10}
-                className="w-full resize-y rounded-lg border border-zinc-300 bg-white p-3 text-sm focus:border-zinc-500 focus:outline-none"
-              />
+            <section className="flex flex-col gap-4">
+              <div className="flex flex-col gap-2">
+                <span className="label">Call notes</span>
+                <textarea
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Paste raw call notes here…"
+                  rows={12}
+                  className="notes-box w-full resize-y focus:outline-none"
+                />
+              </div>
               <div className="flex items-center gap-3">
                 <button
                   type="button"
                   onClick={run}
                   disabled={loading || !notes.trim()}
-                  className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="btn btn-primary"
                 >
-                  {loading ? "Processing…" : "Process notes"}
+                  {loading ? "Processing" : "Process notes"}
                 </button>
                 {loading && (
-                  <span className="text-sm text-zinc-500">
+                  <span className="text-sm text-muted">
                     Calling Claude &amp; checking coverage…
                   </span>
                 )}
@@ -217,35 +216,36 @@ export default function Home() {
           )}
 
           {loading && !showPasteBox && (
-            <p className="text-sm text-zinc-500">Loading…</p>
+            <p className="text-sm text-muted">Loading…</p>
           )}
 
           {error && (
-            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            <div className="rounded-xl border border-[#E6C4B8] bg-[#F7E8E2] p-4 text-sm text-[#8a2f12]">
               {error}
             </div>
           )}
 
-          {/* Non-processed call: show status + reprocess */}
           {loaded && loaded.status !== "processed" && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
-              <p className="font-medium text-amber-900">
+            <div className="card">
+              <span className="label text-[#6b5a1f]">
+                {loaded.status === "pending" ? "Still processing" : "Processing failed"}
+              </span>
+              <p className="mt-2 text-sm text-foreground">
                 {loaded.status === "pending"
                   ? "This call hasn't finished processing."
-                  : `Processing failed: ${loaded.error ?? "unknown error"}`}
+                  : loaded.error ?? "Unknown error."}
               </p>
               <button
                 type="button"
                 onClick={reprocess}
                 disabled={reprocessing}
-                className="mt-2 rounded bg-zinc-900 px-3 py-1 text-xs font-medium text-white hover:bg-zinc-700 disabled:opacity-40"
+                className="btn btn-primary mt-3"
               >
-                {reprocessing ? "Reprocessing…" : "Reprocess now"}
+                {reprocessing ? "Reprocessing" : "Reprocess now"}
               </button>
             </div>
           )}
 
-          {/* Processed call: editable package + live coverage */}
           {loaded && loaded.status === "processed" && loaded.pkg && loaded.coverage && (
             <>
               <div className="flex justify-end">
@@ -253,9 +253,9 @@ export default function Home() {
                   type="button"
                   onClick={reprocess}
                   disabled={reprocessing}
-                  className="rounded border border-zinc-300 px-3 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100 disabled:opacity-40"
+                  className="btn btn-secondary"
                 >
-                  {reprocessing ? "Reprocessing…" : "Reprocess from transcript"}
+                  {reprocessing ? "Reprocessing" : "Reprocess from transcript"}
                 </button>
               </div>
               <EditableResults
